@@ -43,6 +43,24 @@ CATALOG: dict[str, str] = {
     ),
 }
 
+# The criteria each bug breaks. A test can also fail under a bug because a step it goes
+# through broke, so the reports point out an accepted test that caught no bug in its own
+# criterion. scripts/check_bugs_are_real.py holds this to the reference suite's markers.
+BREAKS: dict[str, tuple[str, ...]] = {
+    "dob-format-strict": ("FERN-2/AC-3",),
+    "verify-attempts-off-by-one": ("FERN-2/AC-4",),
+    "other-patient-leak": ("FERN-2/AC-2",),
+    "morning-includes-noon": ("FERN-3/AC-1", "FERN-3/AC-3"),
+    "double-booking": ("FERN-3/AC-2",),
+    "emergency-after-model": ("FERN-4/AC-2",),
+    "emergency-script-paraphrased": ("FERN-4/AC-1", "FERN-4/AC-2"),
+    "transfer-asks-why": ("FERN-8/AC-1", "FERN-8/AC-4"),
+    "low-confidence-not-consecutive": ("FERN-8/AC-2",),
+    "ssml-unescaped": ("FERN-11/AC-2", "FERN-11/AC-4"),
+    "raw-timestamp-spoken": ("FERN-11/AC-1",),
+    "disclosure-skipped-on-barge-in": ("FERN-13/AC-2",),
+}
+
 
 class UnknownBugError(ValueError):
     """Raised for a bug name that is not in CATALOG."""

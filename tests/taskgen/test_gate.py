@@ -828,6 +828,11 @@ def test_canned_stand_ins_get_the_verdicts_they_were_written_for(tmp_path):
     }
     assert sum(len(card.untestable) for card in run.cards) == 1
     assert all(t.caught for card in run.cards for t in card.accepted())
+    # The two README.md names as accepted for a bug outside their own criterion.
+    assert [(c.card, t.criterion) for c in run.cards for t in c.accepted() if c.off_target(t)] == [
+        ("FERN-8", "AC-3"),
+        ("FERN-11", "AC-3"),
+    ]
 
 
 @dataclass
