@@ -1,9 +1,10 @@
 """Markdown reports from the gate's results.
 
 * ``proposed/<card>/REPORT.md`` (``card_report``): per criterion, each proposed test with
-  its verdict and the reason, the seeded bugs each accepted test caught, static-check
-  problems, untestable criteria with their reasons, the criteria left with no accepted
-  test, and the cost line when the tests came from the model.
+  its verdict and the reason, the seeded bugs each accepted test caught (and whether any
+  of them breaks the test's own criterion), static-check problems, untestable criteria
+  with their reasons, the criteria left with no accepted test, and the cost line when the
+  tests came from the model.
 * ``proposed/RUN.md`` (``run_report``): verdict counts per card and in total, which
   seeded bugs the accepted tests caught, and the run's cost line.
 * ``card_summary``: a few plain lines for a comment on the card. It names no seeded
@@ -17,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
+from frontdesk import bugs as seeded
 from taskgen.gate import (
     DEFAULT_PROPOSED,
     REPORT_FILE,
@@ -83,7 +85,18 @@ def _inline(text: str) -> str:
     return f"{fence}{text}{fence}" if fence == "`" else f"{fence} {text} {fence}"
 
 
-def _test_block(test: TestOutcome) -> list[str]:
+def _off_target_line(card: CardGate, test: TestOutcome) -> str:
+    broken = "; ".join(
+        f"`{bug}` breaks {', '.join(seeded.BREAKS.get(bug, ('no listed criterion',)))}"
+        for bug in test.caught
+    )
+    return (
+        f"- Check why it failed: no bug it caught breaks {card.card}/{test.criterion} ({broken}). "
+        "It may have failed on a step on the way, not on what it claims to check."
+    )
+
+
+def _test_block(card: CardGate, test: TestOutcome) -> list[str]:
     head = f"**`{test.name}`** · {test.verdict.value}"
     if test.caught:
         head += f" · caught {_bug_list(test.caught)}"
@@ -103,6 +116,8 @@ def _test_block(test: TestOutcome) -> list[str]:
                 message = message.removeprefix(f"{result.exception}: ")
             if message:
                 lines.append(f"- Under `{name}`: {_inline(message)}")
+        if card.off_target(test):
+            lines.append(_off_target_line(card, test))
     if test.verdict in (Verdict.ACCEPTED, Verdict.PROVES_NOTHING):
         for name in test.crashed:
             result = test.bugs.get(name)
@@ -157,13 +172,13 @@ def card_report(card: CardGate) -> str:
         if not tests and criterion.id not in untestable:
             lines += ["No test was proposed for this criterion.", ""]
         for test in tests:
-            lines += _test_block(test)
+            lines += _test_block(card, test)
     ids = {criterion.id for criterion in card.criteria}
     strays = [t for t in card.tests if t.criterion not in ids]
     if strays:
         lines += ["## Tests listed under no criterion of this card", ""]
         for test in strays:
-            lines += _test_block(test)
+            lines += _test_block(card, test)
 
     lines += ["## Untestable criteria", ""]
     if card.untestable:
@@ -263,6 +278,18 @@ def run_report(run: GateRun) -> str:
         str(sum(len(card.untestable) for card in run.cards)),
     ]
     lines += ["| " + " | ".join(totals) + " |", ""]
+    off_target = [
+        f"{card.card}/{test.criterion} `{test.name}`"
+        for card in run.cards
+        for test in card.accepted()
+        if card.off_target(test)
+    ]
+    if off_target:
+        lines += [
+            f"Accepted, but caught no bug in its own criterion: {', '.join(off_target)}. "
+            "Read the failure in the card's report before accepting.",
+            "",
+        ]
 
     lines += ["## Criteria with no accepted test", ""]
     any_uncovered = False

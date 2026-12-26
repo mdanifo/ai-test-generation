@@ -2,6 +2,8 @@
 
 `taskgen` sends the acceptance criteria on a task card to Claude and asks for pytest tests. A gate keeps a proposed test only if it passes on the current build and fails on at least one build with a known bug seeded into it. A person reviews what survives before it joins the suite.
 
+No live model run is recorded here yet. The offline demo and CI run 22 hand-written stand-ins through the gate, some of them bad on purpose, so what you can check today is the gate, not how good Claude's tests are.
+
 ```mermaid
 flowchart LR
     board["Task board<br/>acceptance criteria"] --> claude["Claude<br/>proposes tests"]
@@ -85,11 +87,11 @@ CI checks these counts. The fails-on-clean test expects "9:00 AM" where the guid
 Not done in this repository yet: it calls the Anthropic API and is billed to your key.
 
 ```bash
-ANTHROPIC_API_KEY=... taskgen generate --mode record --source board --board fernhill-front-desk
+ANTHROPIC_API_KEY=... taskgen generate --mode record   # cards from examples/fernhill-board.json
 taskgen gate
 ```
 
-`--source board` reads the live board and needs `TASKS_URL`, `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`. Without them, `taskgen generate --mode record` reads the same cards from `examples/fernhill-board.json`; the request is the same either way. Commit `recordings/` and `taskgen generate` replays them for anyone, with no key and no cost. `taskgen comment <card> --yes` posts a card's summary to the board. It is the only write to the board and names no seeded bug.
+Add `--source board` to read the cards from the live board instead; that needs `TASKS_URL`, `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`, and for the same cards the request is the same. Commit `recordings/` and `taskgen generate` replays them for anyone, with no key and no cost. `taskgen comment <card> --yes` posts a card's summary to the board. It is the only write to the board and names no seeded bug.
 
 Cost: the cached system block (instructions, OpenAPI document, harness guide) is about 12,000 tokens and a card message is a few hundred. Output dominates, since thinking is billed as output. At list prices expect well under a dollar per card and a few dollars for all 15, then read the real number off the cost line in `proposed/RUN.md`.
 
@@ -109,9 +111,9 @@ Recordings are keyed by a SHA-256 of the request (model, system block, messages,
 
 ## What a proposed test goes through
 
-1. Static checks (`taskgen/static_checks.py`) read the AST; nothing runs. One `test_*` function with a `@pytest.mark.criterion("FERN-<n>/AC-<k>")` marker, imports from pytest, re, json, datetime and harness only, no sleeps, randomness, files, network, clock reads, private names, skips or control flow in the body, and at least one assert on a value from the app. The module docstring lists every rule with the reason it gives a reviewer.
+1. Static checks (`taskgen/static_checks.py`) read the AST; nothing runs. One `test_*` function with a `@pytest.mark.criterion("FERN-<n>/AC-<k>")` marker, imports from pytest, re, json, datetime and harness only, no sleeps, randomness, files, network, clock reads, private names, skips, branches or loops in the body (a `for` over literal values only gets a warning), and at least one assert on a value from the app. The module docstring lists every rule with the reason it gives a reviewer.
 2. The gate (`taskgen/gate.py`) writes proposals to `proposed/<card>/` and runs them in pytest subprocesses, each with its own Front Desk: the clean build with every proposal, the clean build once per proposal on its own, then each seeded bug. Every run carries a canary test, so a build that fails to start cannot turn the proposals into proves-nothing. Only Done cards run.
-3. The reports (`taskgen/report.py`): `proposed/<card>/REPORT.md` per card and `proposed/RUN.md` for the run, with each criterion, its tests and verdicts, the bugs each accepted test caught and how it failed, untestable criteria, criteria left uncovered, and the cost line.
+3. The reports (`taskgen/report.py`): `proposed/<card>/REPORT.md` per card and `proposed/RUN.md` for the run, with each criterion, its tests and verdicts, the bugs each accepted test caught and how it failed, a note when none of those bugs breaks the test's own criterion, untestable criteria, criteria left uncovered, and the cost line.
 4. `taskgen accept <card>` copies accepted tests into `tests/generated/<card>/`, each with a header naming the card, the criterion and the bugs caught. It refuses anything not accepted and any proposed file edited after the gate ran.
 
 | Verdict | Meaning |
@@ -131,8 +133,9 @@ For another Front Desk board: `taskgen snapshot --board <slug> --out board.json`
 
 ## Limits
 
-- Twelve seeded bugs is a small set. Accepted means the test failed against one of them, which is weaker than checking its whole criterion: two canned tests (FERN-11/AC-3 and FERN-8/AC-3) pass the gate because `transfer-asks-why` breaks a step they go through, with no bug touching the behavior they are about. A mutation testing tool such as mutmut would widen the set mechanically.
+- Twelve seeded bugs is a small set. Accepted means the test failed against one of them, which is weaker than checking its whole criterion: two canned tests (FERN-11/AC-3 and FERN-8/AC-3) pass the gate because `transfer-asks-why` breaks a step they go through, with no bug touching the behavior they are about. The verdict stays accepted; the reports name both, so the reviewer reads the failure first. A mutation testing tool such as mutmut would widen the set mechanically.
 - The static checks are not a sandbox. They catch the usual ways a test depends on the clock or on another test, and the solo run catches a test that only passes next to the others. A person still reads every accepted test.
+- `docs/HARNESS.md`, which the model gets, has worked tests for nine of the 26 Done criteria (FERN-2/AC-3, FERN-3/AC-1 and AC-5, FERN-4/AC-1 and AC-2, FERN-8/AC-2 and AC-4, FERN-11/AC-4, FERN-13/AC-3), and those examples alone catch six of the 12 seeded bugs. An accepted test for one of them may be a copy, so judge the model on the other 17.
 - A correct test can be proves-nothing when no seeded bug touches what it checks (FERN-4 AC-3 and AC-4 here). Add a bug for that behavior or accept the gap knowingly.
 - The scripted model understands the phrasings in `docs/HARNESS.md`. A generated test phrased some other way fails on the clean build, and a person reads the failure.
 - Recordings depend on the exact request. A FastAPI or pydantic upgrade that changes the OpenAPI document makes them stale.

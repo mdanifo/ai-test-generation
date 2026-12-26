@@ -44,7 +44,7 @@ import pytest
 from harness.client import Call, FrontDesk
 from harness.world import DEFAULT_AT
 
-HEALTH_TIMEOUT_S = 20.0
+HEALTH_TIMEOUT_S = 60.0  # generous: the gate starts several apps at once
 CRITERION_ID = re.compile(r"^[A-Z][A-Z0-9]*-\d+/AC-\d+$")
 _RESULTS: dict[str, dict[str, Any]] = {}
 

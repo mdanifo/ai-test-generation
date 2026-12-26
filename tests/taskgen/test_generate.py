@@ -492,11 +492,9 @@ def test_the_sdk_sends_the_request_to_the_beta_endpoint_as_documented():
 
     [request] = wire.requests
     body = json.loads(request.content)
-    assert (request.method, request.url.path, request.url.params.get("beta")) == (
-        "POST",
-        "/v1/messages",
-        "true",
-    )
+    # Not the query string: SDK 1.15 adds ?beta=true and 2.25 does not. The
+    # anthropic-beta header is what the API documents.
+    assert (request.method, request.url.path) == ("POST", "/v1/messages")
     assert request.headers["anthropic-beta"] == FALLBACK_BETA
     assert body["model"] == "claude-opus-5-5"
     assert body["max_tokens"] == 32000

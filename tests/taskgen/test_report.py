@@ -192,6 +192,41 @@ def test_an_accepted_test_shows_how_it_failed_under_each_bug_it_caught():
     assert "Under `double-booking`" not in report
 
 
+def test_an_accepted_test_that_caught_only_another_criterions_bug_is_pointed_out():
+    on_the_way = fern_2(
+        tests=(
+            outcome(
+                1,
+                "test_stops_after_three",
+                Verdict.ACCEPTED,
+                criterion="AC-4",
+                caught=["dob-format-strict"],
+            ),
+        )
+    )
+    both = fern_2(
+        tests=(
+            outcome(
+                1,
+                "test_stops_after_three",
+                Verdict.ACCEPTED,
+                criterion="AC-4",
+                caught=["dob-format-strict", "verify-attempts-off-by-one"],
+            ),
+        )
+    )
+
+    assert (
+        "- Check why it failed: no bug it caught breaks FERN-2/AC-4 "
+        "(`dob-format-strict` breaks FERN-2/AC-3)."
+    ) in card_report(on_the_way)
+    assert (
+        "Accepted, but caught no bug in its own criterion: FERN-2/AC-4 `test_stops_after_three`."
+    ) in run_report(GateRun(cards=(on_the_way,), seeded_bugs=tuple(bugs.CATALOG)))
+    assert "Check why it failed" not in card_report(both)
+    assert "caught no bug in its own criterion" not in run_report(two_card_run())
+
+
 def test_a_crash_under_a_bug_is_shown_and_said_not_to_count():
     crash = RunResult(
         outcome="failed",

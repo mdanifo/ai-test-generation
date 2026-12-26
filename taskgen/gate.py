@@ -20,7 +20,9 @@ For each card, ``gate_cards``:
    clean runs get a verdict here. A test that fails an assertion (``AssertionError``, or
    pytest's ``Failed`` from ``pytest.raises``) under at least one bug is ``accepted``. Any
    other exception under a bug is a crash: reported, but a broken step is not a catch. A
-   test that no bug makes fail on an assertion is ``proves-nothing``.
+   test that no bug makes fail on an assertion is ``proves-nothing``. An accepted test
+   that caught no bug in its own criterion (``frontdesk.bugs.BREAKS``) stays accepted,
+   and the reports tell the reviewer to check why it failed.
 
 Each run is ``python -m pytest`` in a subprocess with the harness plugin (loaded by
 the repository's pyproject.toml), writing a JUnit XML file, the plugin's results file
@@ -220,6 +222,13 @@ class CardGate(BaseModel):
 
     def accepted(self) -> list[TestOutcome]:
         return [t for t in self.tests if t.verdict == Verdict.ACCEPTED]
+
+    def off_target(self, test: TestOutcome) -> bool:
+        """True when the test caught bugs, but none of them breaks the test's criterion."""
+        marker = f"{self.card}/{test.criterion}"
+        return bool(test.caught) and not any(
+            marker in seeded.BREAKS.get(bug, ()) for bug in test.caught
+        )
 
     def uncovered(self) -> list[Criterion]:
         """Criteria left with no accepted test."""

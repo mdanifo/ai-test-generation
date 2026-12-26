@@ -1,7 +1,8 @@
 """Prove the Front Desk reference suite can fail.
 
 1. Every seeded bug has at least one test marked ``@pytest.mark.catches(bug)``,
-   and every criterion on a Done card has at least one test marked with it.
+   those tests are marked with the criteria ``bugs.BREAKS`` lists for it, and every
+   criterion on a Done card has at least one test marked with it.
 2. The whole suite passes against the clean app.
 3. For each bug, every test that claims it fails under ``SEEDED_BUG=<bug>``,
    and fails on an assertion (AssertionError), not on a crash or a setup error.
@@ -43,6 +44,15 @@ def _pytest(args: list[str], bug: str | None) -> int:
     return done.returncode
 
 
+def _results(args: list[str], bug: str | None, label: str) -> dict[str, dict[str, str | None]]:
+    """Run pytest and read its results file; {} when the run wrote none."""
+    path = OUT / f"{label}.json"
+    path.unlink(missing_ok=True)  # a run that dies must not be judged on the last run's file
+    if _pytest([*args, f"--write-results={path}"], bug) not in (0, 1) or not path.exists():
+        return {}
+    return json.loads(path.read_text())
+
+
 def _done_criteria(board: Path) -> list[str]:
     data = json.loads(board.read_text(encoding="utf-8"))
     key = data.get("board", {}).get("key", "FERN")
@@ -76,6 +86,12 @@ def main(argv: list[str] | None = None) -> int:
     for name, tests in catches.items():
         if not tests:
             problems.append(f"{name}: no test is marked catches({name!r})")
+        marked = {c for c, checked in criteria.items() if set(checked) & set(tests)}
+        if marked != set(bugs.BREAKS.get(name, ())):
+            problems.append(
+                f"{name}: its tests are marked {', '.join(sorted(marked)) or 'nothing'}, but "
+                f"bugs.BREAKS says {', '.join(bugs.BREAKS.get(name, ())) or 'nothing'}"
+            )
     if not args.board.exists():
         problems.append(f"board snapshot {args.board} not found (pass --board)")
     else:
@@ -83,18 +99,16 @@ def main(argv: list[str] | None = None) -> int:
             if not criteria.get(criterion):
                 problems.append(f"{criterion}: no test in {SUITE} checks this Done criterion")
 
-    clean_path = OUT / "clean.json"
-    _pytest(["-n", args.workers, f"--write-results={clean_path}"], None)
-    clean = json.loads(clean_path.read_text())
+    clean = _results(["-n", args.workers], None, "clean")
+    if not clean:
+        problems.append("clean build: pytest reported no results")
     not_passing = sorted(n for n, r in clean.items() if r["outcome"] != "passed")
     problems += [f"clean build: {n} did not pass" for n in not_passing]
     print(f"clean build: {len(clean) - len(not_passing)} of {len(clean)} tests passed")
 
     print(f"\n{'seeded bug':34} {'claims':>6} {'failed':>6}  verdict")
     for name in args.bug or list(bugs.CATALOG):
-        path = OUT / f"{name}.json"
-        _pytest([f"--only-catching={name}", f"--write-results={path}"], name)
-        results = json.loads(path.read_text()) if path.exists() else {}
+        results = _results([f"--only-catching={name}"], name, name)
         claimed = catches.get(name, [])
         right = [
             n
